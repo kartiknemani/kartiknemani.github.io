@@ -210,7 +210,23 @@
             border-color: #c0392b;
             box-shadow: 0 4px 16px rgba(192, 57, 43, 0.5);
         }
+/* Active Winter Gradient */
+.season-btn.winter-active {
+    background: linear-gradient(135deg, #4a90d9, #9fd3ff);
+    color: #1a202c;
+    border-color: #4a90d9;
+    box-shadow: 0 4px 16px rgba(74, 144, 217, 0.5);
+}
+body.dark .season-btn.winter-active {
+    color: #1a202c;
+    border-color: #4a90d9;
+}
 
+/* Build Snowman button sits under the season button */
+.season-btn.build-btn { top: 3.8rem; }
+@media (max-width: 768px) {
+    .season-btn.build-btn { top: auto; bottom: 4.2rem; }
+}
         /* Shared Atmospheric FX Canvas */
         #fxCanvas {
             position: fixed;
