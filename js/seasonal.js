@@ -238,9 +238,251 @@
         console.log("Summer vibes mode is currently dimmed.");
     }
 
-    /* --- SEASON 4: WINTER SNOW (DIMMED) --- */
-    function toggleSnow() {
-        console.log("Winter snow mode is currently dimmed.");
+/* --- SEASON 4: WINTER SNOW (ACTIVE) --- */
+let isWinterRunning = false, winterAnimId = null, flakes = [];
+let snowWind = 0, targetSnowWind = 0, snowGustTimer = null;
+let ground = [], balls = [], heldBall = null, buildMode = false, buildBtn = null, frameCount = 0;
+
+const COL = 4;
+const BASE_CAP = 10;
+const EDGE_CAP = 110;
+const EDGE_REACH = 170;
+const ACCUM = 4;
+const FLAKE_COUNT = 140;
+
+function initGround() {
+    ground = new Array(Math.ceil(fxCanvas.width / COL) + 1).fill(0);
+    balls = [];
+}
+function capAt(i) {
+    const x = i * COL, d = Math.min(x, fxCanvas.width - x);
+    const f = Math.max(0, 1 - d / EDGE_REACH);
+    return BASE_CAP + EDGE_CAP * f * f;
+}
+function colOf(x) { return Math.max(0, Math.min(ground.length - 1, Math.round(x / COL))); }
+function groundAt(x) { return ground[colOf(x)]; }
+
+function depositSnow(x) {
+    const i = colOf(x);
+    let t = i;
+    const dir = (i * COL < fxCanvas.width / 2) ? -1 : 1;
+    while (t > 0 && t < ground.length - 1 && ground[t] >= capAt(t)) t += dir;
+    ground[t] = Math.min(capAt(t), ground[t] + ACCUM);
+    if (t > 0) ground[t - 1] = Math.min(capAt(t - 1), ground[t - 1] + ACCUM * 0.5);
+    if (t < ground.length - 1) ground[t + 1] = Math.min(capAt(t + 1), ground[t + 1] + ACCUM * 0.5);
+}
+function smoothGround() {
+    const g = ground.slice();
+    for (let i = 1; i < g.length - 1; i++)
+        ground[i] = g[i] * 0.6 + (g[i - 1] + g[i + 1]) * 0.2;
+}
+
+class Flake {
+    constructor(initial) { this.reset(initial); }
+    reset(initial) {
+        this.depth = Math.random() * 0.6 + 0.4;
+        this.r = (Math.random() * 2 + 1.2) * this.depth + 0.5;
+        this.x = Math.random() * (fxCanvas.width + 200) - 100;
+        this.y = initial ? Math.random() * fxCanvas.height : -Math.random() * 60 - 10;
+        this.vy = (Math.random() * 0.8 + 0.7) * this.depth + 0.3;
+        this.phase = Math.random() * Math.PI * 2;
+        this.sway = Math.random() * 0.02 + 0.01;
+    }
+    update() {
+        this.phase += this.sway;
+        this.x += Math.sin(this.phase) * 0.5 + snowWind * this.depth;
+        this.y += this.vy;
+        if (this.x < -100) this.x = fxCanvas.width + 100;
+        if (this.x > fxCanvas.width + 100) this.x = -100;
+        if (this.y >= fxCanvas.height - groundAt(this.x)) {
+            depositSnow(this.x);
+            this.reset(false);
+        }
+    }
+    draw(ctx) {
+        ctx.globalAlpha = this.depth * 0.4 + 0.6;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+function drawGround(ctx) {
+    const W = fxCanvas.width, H = fxCanvas.height;
+    const grad = ctx.createLinearGradient(0, H - 130, 0, H);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(1, '#d6e4f2');
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = 'rgba(120,140,170,0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let i = 0; i < ground.length; i++) ctx.lineTo(i * COL, H - ground[i]);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    for (let i = 0; i < ground.length; i++) {
+        const px = i * COL, py = H - ground[i];
+        i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+}
+
+function updateBalls() {
+    const H = fxCanvas.height;
+    for (const b of balls) {
+        if (b.state !== 'fall') continue;
+        b.vy += 0.6;
+        b.y += b.vy;
+        let restY = H - b.r - Math.max(groundAt(b.x), groundAt(b.x - b.r * 0.5), groundAt(b.x + b.r * 0.5)) + b.r * 0.35;
+        let support = null;
+        for (const o of balls) {
+            if (o === b || o.state !== 'rest') continue;
+            if (Math.abs(b.x - o.x) < o.r * 0.75) {
+                const y = o.y - (o.r + b.r) * 0.85;
+                if (y < restY) { restY = y; support = o; }
+            }
+        }
+        if (b.y >= restY) {
+            b.y = restY; b.vy = 0; b.state = 'rest';
+            b.support = support;
+            b.level = support ? support.level + 1 : 0;
+            if (support) b.x = support.x;
+        }
+    }
+}
+
+function drawBall(ctx, b) {
+    const g = ctx.createRadialGradient(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.1, b.x, b.y, b.r);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(1, '#cfe0f0');
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = g;
+    ctx.strokeStyle = 'rgba(100,120,150,0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (b.state !== 'rest') return;
+    const r = b.r;
+    if (b.level === 2) {
+        ctx.fillStyle = '#222';
+        ctx.beginPath(); ctx.arc(b.x - r * 0.3, b.y - r * 0.15, Math.max(1.5, r * 0.09), 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(b.x + r * 0.3, b.y - r * 0.15, Math.max(1.5, r * 0.09), 0, 7); ctx.fill();
+        ctx.fillStyle = '#ff7f2a';
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.lineTo(b.x + r * 0.9, b.y + r * 0.12);
+        ctx.lineTo(b.x, b.y + r * 0.25);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#222';
+        ctx.fillRect(b.x - r * 0.9, b.y - r * 0.95, r * 1.8, r * 0.18);
+        ctx.fillRect(b.x - r * 0.55, b.y - r * 1.65, r * 1.1, r * 0.75);
+    } else if (b.level === 1 && balls.some(o => o.support === b && o.level === 2)) {
+        ctx.fillStyle = '#222';
+        for (let k = -1; k <= 1; k++) {
+            ctx.beginPath(); ctx.arc(b.x, b.y + k * r * 0.4, Math.max(1.5, r * 0.07), 0, 7); ctx.fill();
+        }
+    }
+}
+
+fxCanvas.addEventListener('pointerdown', e => {
+    if (!buildMode) return;
+    fxCanvas.setPointerCapture(e.pointerId);
+    heldBall = { x: e.clientX, y: e.clientY, r: 10, vy: 0, state: 'held', level: 0, support: null, dist: 0 };
+    balls.push(heldBall);
+    fxCanvas.style.cursor = 'grabbing';
+});
+fxCanvas.addEventListener('pointermove', e => {
+    if (!heldBall) return;
+    heldBall.dist += Math.hypot(e.clientX - heldBall.x, e.clientY - heldBall.y);
+    heldBall.r = Math.min(70, 10 + heldBall.dist * 0.08);
+    heldBall.x = e.clientX; heldBall.y = e.clientY;
+});
+function releaseBall() {
+    if (!heldBall) return;
+    heldBall.state = 'fall';
+    heldBall = null;
+    fxCanvas.style.cursor = buildMode ? 'grab' : '';
+}
+fxCanvas.addEventListener('pointerup', releaseBall);
+fxCanvas.addEventListener('pointercancel', releaseBall);
+fxCanvas.addEventListener('dblclick', () => { if (buildMode) balls = []; });
+
+function toggleBuildMode() {
+    buildMode = !buildMode;
+    fxCanvas.style.pointerEvents = buildMode ? 'auto' : 'none';
+    fxCanvas.style.cursor = buildMode ? 'grab' : '';
+    buildBtn.innerHTML = buildMode ? '<span>✋</span> Stop Building' : '<span>⛄</span> Build Snowman';
+    buildBtn.classList.toggle('winter-active', buildMode);
+}
+
+window.addEventListener('resize', () => { if (isWinterRunning) initGround(); });
+
+function scheduleSnowGust() {
+    if (!isWinterRunning) return;
+    snowGustTimer = setTimeout(() => {
+        if (!isWinterRunning) return;
+        targetSnowWind = (Math.random() - 0.5) * 1.6;
+        scheduleSnowGust();
+    }, Math.random() * 5000 + 4000);
+}
+
+function updateAndRenderSnow() {
+    if (!isWinterRunning) return;
+    fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+    snowWind += (targetSnowWind - snowWind) * 0.02;
+    if (++frameCount % 20 === 0) smoothGround();
+
+    drawGround(fxCtx);
+    updateBalls();
+    for (const b of balls) drawBall(fxCtx, b);
+
+    fxCtx.fillStyle = '#ffffff';
+    fxCtx.shadowColor = 'rgba(60,80,120,0.35)';
+    fxCtx.shadowBlur = 3;
+    for (const f of flakes) { f.update(); f.draw(fxCtx); }
+    fxCtx.shadowBlur = 0;
+    fxCtx.globalAlpha = 1;
+
+    winterAnimId = requestAnimationFrame(updateAndRenderSnow);
+}
+
+function toggleSnow() {
+    isWinterRunning = !isWinterRunning;
+    if (isWinterRunning) {
+        seasonBtn.classList.add('winter-active');
+        seasonBtn.innerHTML = '<span>❄️</span> Pause Winter';
+        fxCanvas.style.display = 'block';
+
+        initGround();
+        flakes = Array.from({ length: FLAKE_COUNT }, () => new Flake(true));
+        snowWind = 0; targetSnowWind = 0.3;
+        scheduleSnowGust();
+
+        buildBtn = document.createElement('button');
+        buildBtn.className = 'season-btn build-btn';
+        buildBtn.innerHTML = '<span>⛄</span> Build Snowman';
+        buildBtn.addEventListener('click', toggleBuildMode);
+        document.body.appendChild(buildBtn);
+
+        winterAnimId = requestAnimationFrame(updateAndRenderSnow);
+    } else {
+        seasonBtn.classList.remove('winter-active');
+        seasonBtn.innerHTML = '<span>⛄</span> Winter Snow';
+        if (buildMode) toggleBuildMode();
+        if (buildBtn) { buildBtn.remove(); buildBtn = null; }
+        fxCanvas.style.display = 'none';
+        cancelAnimationFrame(winterAnimId); winterAnimId = null;
+        clearTimeout(snowGustTimer);
+        flakes = []; balls = []; heldBall = null; ground = [];
+        fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+    }
+}
     }
 
     /* --- BONUS: RAIN MODE (DIMMED / PRESERVED) --- */
