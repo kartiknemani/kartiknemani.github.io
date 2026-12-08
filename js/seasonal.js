@@ -483,7 +483,6 @@ function toggleSnow() {
         fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
     }
 }
-    }
 
     /* --- BONUS: RAIN MODE (DIMMED / PRESERVED) --- */
     const RAIN_REGIMES = [
