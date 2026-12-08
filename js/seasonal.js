@@ -3,7 +3,7 @@
        To switch seasons, simply change ACTIVE_SEASON below:
        'SPRING' | 'SUMMER' | 'FALL' | 'WINTER' | 'RAIN'
        ========================================================================== */
-    const ACTIVE_SEASON = 'FALL';
+    const ACTIVE_SEASON = 'WINTER';
 
     const fxCanvas = document.getElementById('fxCanvas');
     const fxCtx = fxCanvas.getContext('2d');
